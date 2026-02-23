@@ -16,7 +16,7 @@
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 import 'dotenv/config';
 import fetch from 'node-fetch';
-import { APIsApi, ApiType, ApiV4, HttpListener, Listener, PlanMode, PlanSecurityType } from '@gravitee/management-v2-webclient-sdk/src/lib';
+import { APIsApi, ApiType, ApiV4, HttpListener, PlanMode, PlanSecurityType } from '@gravitee/management-v2-webclient-sdk/src/lib';
 import { forManagementV2AsApiUser } from '@gravitee/utils/configuration';
 import { MAPIV2ApisFaker } from '@gravitee/fixtures/management/MAPIV2ApisFaker';
 import { MAPIV2PlansFaker } from '@gravitee/fixtures/management/MAPIV2PlansFaker';
@@ -36,43 +36,42 @@ describe('API Product gateway behavior (API Key)', () => {
   let apiKey: string;
 
   beforeAll(async () => {
-    // Create a simple proxy V4 API allowed in API products (Listener[] satisfies discriminated union)
-    const listeners: Listener[] = [
-      {
-        type: 'HTTP',
-        paths: [
+    // Create a proxy V4 API allowed in API products using import definition.
+    // HTTP listener must have at least one entrypoint or start/deploy returns 400.
+    const path = `/product-gateway-${faker.string.alphanumeric(8).toLowerCase()}`;
+    const apiImport = MAPIV2ApisFaker.apiImportV4({
+      api: MAPIV2ApisFaker.apiV4Proxy({
+        type: ApiType.PROXY,
+        listeners: [
           {
-            path: `/product-gateway-${faker.string.alphanumeric(8).toLowerCase()}`,
+            type: 'HTTP',
+            paths: [{ path }],
+            entrypoints: [{ type: 'http-proxy' }],
           },
         ],
-      },
-    ];
-
-    const apiToCreate = MAPIV2ApisFaker.newApi({
-      type: ApiType.PROXY,
-      listeners,
-      endpointGroups: [
-        {
-          name: 'default-group',
-          type: 'http-proxy',
-          endpoints: [
-            {
-              name: 'default',
-              type: 'http-proxy',
-              configuration: {
-                target: process.env.HTTPBIN_BASE_URL ?? 'http://localhost:8082',
+        endpointGroups: [
+          {
+            name: 'default-group',
+            type: 'http-proxy',
+            endpoints: [
+              {
+                name: 'default',
+                type: 'http-proxy',
+                configuration: {
+                  target: process.env.HTTPBIN_BASE_URL ?? 'http://localhost:8082',
+                },
               },
-            },
-          ],
-        },
-      ],
-      allowedInApiProducts: true,
+            ],
+          },
+        ],
+        allowedInApiProducts: true,
+      }),
     });
 
     api = (await created(
-      v2ApisResourceAsApiPublisher.createApiRaw({
+      v2ApisResourceAsApiPublisher.createApiWithImportDefinitionRaw({
         envId,
-        createApiV4: apiToCreate,
+        exportApiV4: apiImport,
       }),
     )) as ApiV4;
     contextPath = (api.listeners[0] as HttpListener).paths[0].path;

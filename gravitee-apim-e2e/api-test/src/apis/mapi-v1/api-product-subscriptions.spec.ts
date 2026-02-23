@@ -17,9 +17,17 @@
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 import 'dotenv/config';
 import fetch from 'node-fetch';
+import { APIsApi, ApiType, ApiV4, HttpListener, Listener, PlanMode, PlanSecurityType } from '@gravitee/management-v2-webclient-sdk/src/lib';
+import { forManagementV2AsApiUser } from '@gravitee/utils/configuration';
+import { MAPIV2ApisFaker } from '@gravitee/fixtures/management/MAPIV2ApisFaker';
+import { MAPIV2PlansFaker } from '@gravitee/fixtures/management/MAPIV2PlansFaker';
+import { created } from '@lib/jest-utils';
+import { faker } from '@faker-js/faker';
 
 const envId = 'DEFAULT';
 const orgId = 'DEFAULT';
+
+const v2ApisResourceAsApiPublisher = new APIsApi(forManagementV2AsApiUser());
 
 const managementBaseUrl = process.env.MANAGEMENT_BASE_URL;
 const managementV2BaseUrl = process.env.MANAGEMENT_V2_BASE_URL;
@@ -64,6 +72,7 @@ interface Subscription {
 }
 
 describe('API Product subscriptions (management v2)', () => {
+  let api: ApiV4;
   let apiProduct: ApiProduct;
   let autoPlan: ApiProductPlan;
   let manualPlan: ApiProductPlan;
@@ -73,6 +82,48 @@ describe('API Product subscriptions (management v2)', () => {
 
   beforeAll(async () => {
     const uniqueSuffix = Date.now();
+
+    //
+    // 0. Create a V4 PROXY API allowed in API Products
+    //
+    const listeners: Listener[] = [
+      {
+        type: 'HTTP',
+        paths: [
+          {
+            path: `/product-subscriptions-${faker.string.alphanumeric(8).toLowerCase()}`,
+          },
+        ],
+      },
+    ];
+
+    const apiToCreate = MAPIV2ApisFaker.newApi({
+      type: ApiType.PROXY,
+      listeners,
+      endpointGroups: [
+        {
+          name: 'default-group',
+          type: 'http-proxy',
+          endpoints: [
+            {
+              name: 'default',
+              type: 'http-proxy',
+              configuration: {
+                target: process.env.HTTPBIN_BASE_URL ?? 'http://localhost:8082',
+              },
+            },
+          ],
+        },
+      ],
+      allowedInApiProducts: true,
+    });
+
+    api = (await created(
+      v2ApisResourceAsApiPublisher.createApiRaw({
+        envId,
+        createApiV4: apiToCreate,
+      }),
+    )) as ApiV4;
 
     // Create application (management v1)
     const appResponse = await fetch(`${managementBaseUrl}/organizations/${orgId}/environments/${envId}/applications`, {
@@ -91,7 +142,7 @@ describe('API Product subscriptions (management v2)', () => {
     application = (await appResponse.json()) as Application;
     expect(application.id).toBeDefined();
 
-    // Create API Product (management v2)
+    // Create API Product (management v2) and attach the V4 API
     const productResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products`, {
       method: 'POST',
       headers: {
@@ -102,45 +153,50 @@ describe('API Product subscriptions (management v2)', () => {
         name: `e2e-product-subscriptions-${uniqueSuffix}`,
         description: 'E2E API Product for subscription tests',
         version: '1.0.0',
+        apiIds: [api.id],
       }),
     });
     expect(productResponse.status).toEqual(201);
     apiProduct = (await productResponse.json()) as ApiProduct;
     expect(apiProduct.id).toBeDefined();
 
-    // Create AUTO validation plan
+    // Create AUTO validation plan (API Product plans do not allow KEY_LESS; use API_KEY and full plan payload)
+    const autoPlanPayload = MAPIV2PlansFaker.newPlanV4({
+      name: `e2e-product-plan-auto-${uniqueSuffix}`,
+      description: 'AUTO validation plan for product subscription tests',
+      order: 1,
+      mode: PlanMode.STANDARD,
+      security: { type: PlanSecurityType.API_KEY },
+      validation: 'AUTO',
+    });
     const autoPlanResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans`, {
       method: 'POST',
       headers: {
         Authorization: authHeader,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        name: `e2e-product-plan-auto-${uniqueSuffix}`,
-        description: 'AUTO validation plan for product subscription tests',
-        order: 1,
-        security: { type: 'KEY_LESS' },
-        validation: 'AUTO',
-      }),
+      body: JSON.stringify(autoPlanPayload),
     });
     expect(autoPlanResponse.status).toEqual(201);
     autoPlan = (await autoPlanResponse.json()) as ApiProductPlan;
     expect(autoPlan.id).toBeDefined();
 
-    // Create MANUAL validation plan
+    // Create MANUAL validation plan (API Product plans do not allow KEY_LESS; use API_KEY and full plan payload)
+    const manualPlanPayload = MAPIV2PlansFaker.newPlanV4({
+      name: `e2e-product-plan-manual-${uniqueSuffix}`,
+      description: 'MANUAL validation plan for product subscription tests',
+      order: 2,
+      mode: PlanMode.STANDARD,
+      security: { type: PlanSecurityType.API_KEY },
+      validation: 'MANUAL',
+    });
     const manualPlanResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans`, {
       method: 'POST',
       headers: {
         Authorization: authHeader,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        name: `e2e-product-plan-manual-${uniqueSuffix}`,
-        description: 'MANUAL validation plan for product subscription tests',
-        order: 2,
-        security: { type: 'KEY_LESS' },
-        validation: 'MANUAL',
-      }),
+      body: JSON.stringify(manualPlanPayload),
     });
     expect(manualPlanResponse.status).toEqual(201);
     manualPlan = (await manualPlanResponse.json()) as ApiProductPlan;

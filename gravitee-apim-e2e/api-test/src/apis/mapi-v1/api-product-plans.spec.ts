@@ -16,6 +16,12 @@
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 import 'dotenv/config';
 import fetch from 'node-fetch';
+import { APIsApi, ApiType, ApiV4, HttpListener, PlanMode, PlanSecurityType } from '@gravitee/management-v2-webclient-sdk/src/lib';
+import { forManagementV2AsApiUser } from '@gravitee/utils/configuration';
+import { MAPIV2ApisFaker } from '@gravitee/fixtures/management/MAPIV2ApisFaker';
+import { MAPIV2PlansFaker } from '@gravitee/fixtures/management/MAPIV2PlansFaker';
+import { created } from '@lib/jest-utils';
+import { faker } from '@faker-js/faker';
 
 const envId = 'DEFAULT';
 
@@ -31,6 +37,7 @@ if (!adminUsername || !adminPassword) {
 }
 
 const authHeader = `Basic ${Buffer.from(`${adminUsername}:${adminPassword}`).toString('base64')}`;
+const v2ApisResourceAsApiPublisher = new APIsApi(forManagementV2AsApiUser());
 
 interface ApiProduct {
   id: string;
@@ -54,13 +61,44 @@ interface ApiProductPlan {
 }
 
 describe('API Product plans (management v2)', () => {
+  let api: ApiV4;
   let apiProduct: ApiProduct;
   let plan: ApiProductPlan;
 
   beforeAll(async () => {
-    const apiProductName = `e2e-product-plans-${Date.now()}`;
+    const uniqueSuffix = Date.now();
+    const apiProductName = `e2e-product-plans-${uniqueSuffix}`;
 
-    // Create dedicated API Product for plan tests
+    // Create a V4 PROXY API (with HTTP listener + entrypoint) and attach to product so plan creation is allowed
+    const path = `/product-plans-${faker.string.alphanumeric(8).toLowerCase()}`;
+    const apiImport = MAPIV2ApisFaker.apiImportV4({
+      api: MAPIV2ApisFaker.apiV4Proxy({
+        type: ApiType.PROXY,
+        listeners: [{ type: 'HTTP', paths: [{ path }], entrypoints: [{ type: 'http-proxy' }] }],
+        endpointGroups: [
+          {
+            name: 'default-group',
+            type: 'http-proxy',
+            endpoints: [
+              {
+                name: 'default',
+                type: 'http-proxy',
+                configuration: { target: process.env.HTTPBIN_BASE_URL ?? 'http://localhost:8082' },
+              },
+            ],
+          },
+        ],
+        allowedInApiProducts: true,
+      }),
+    });
+    api = (await created(
+      v2ApisResourceAsApiPublisher.createApiWithImportDefinitionRaw({
+        envId,
+        exportApiV4: apiImport,
+      }),
+    )) as ApiV4;
+
+    // Create dedicated API Product for plan tests and attach the API
     const createResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products`, {
       method: 'POST',
       headers: {
@@ -71,6 +109,7 @@ describe('API Product plans (management v2)', () => {
         name: apiProductName,
         description: 'E2E API Product for plan tests',
         version: '1.0.0',
+        apiIds: [api.id],
       }),
     });
 
@@ -84,9 +123,18 @@ describe('API Product plans (management v2)', () => {
    * Covers:
    * - Plan attach logic
    * - Basic validation (required fields, default status)
+   * Note: API Product plans do not allow KEY_LESS; use API_KEY.
    */
   test('should create plan inside API Product and attach it to product', async () => {
     const planName = `e2e-product-plan-${Date.now()}`;
+    const planPayload = MAPIV2PlansFaker.newPlanV4({
+      name: planName,
+      description: 'Plan attached to API Product',
+      order: 1,
+      mode: PlanMode.STANDARD,
+      security: { type: PlanSecurityType.API_KEY },
+      validation: 'AUTO',
+    });
 
     const createPlanResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans`, {
       method: 'POST',
@@ -94,15 +142,7 @@ describe('API Product plans (management v2)', () => {
         Authorization: authHeader,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        name: planName,
-        description: 'Plan attached to API Product',
-        order: 1,
-        security: {
-          type: 'KEY_LESS',
-        },
-        validation: 'AUTO',
-      }),
+      body: JSON.stringify(planPayload),
     });
 
     expect(createPlanResponse.status).toEqual(201);
@@ -110,11 +150,11 @@ describe('API Product plans (management v2)', () => {
     expect(plan.id).toBeDefined();
     expect(plan.apiId).toEqual(apiProduct.id);
     expect(plan.name).toEqual(planName);
-    expect(plan.security.type).toEqual('KEY_LESS');
+    expect(plan.security.type).toEqual('API_KEY');
 
     // Verify plan is listed under product plans
     const listPlansResponse = await fetch(
-      `${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans?securities=KEY_LESS`,
+      `${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans?securities=API_KEY`,
       {
         method: 'GET',
         headers: {
@@ -130,7 +170,7 @@ describe('API Product plans (management v2)', () => {
   });
 
   /**
-   * Scenario B — Update plan security / config
+   * Scenario B — Update plan (description)
    * Covers:
    * - Plan update logic
    */
@@ -143,11 +183,6 @@ describe('API Product plans (management v2)', () => {
       },
       body: JSON.stringify({
         description: 'Updated description for API Product plan',
-        security: {
-          configuration: {
-            // For KEY_LESS this is typically empty, but we still ensure the payload is accepted.
-          },
-        },
       }),
     });
 
