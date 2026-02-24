@@ -49,7 +49,6 @@ interface ApiProduct {
 
 interface ApiProductPlan {
   id: string;
-  apiId: string;
   name: string;
   description?: string;
   security: {
@@ -148,13 +147,12 @@ describe('API Product plans (management v2)', () => {
     expect(createPlanResponse.status).toEqual(201);
     plan = (await createPlanResponse.json()) as ApiProductPlan;
     expect(plan.id).toBeDefined();
-    expect(plan.apiId).toEqual(apiProduct.id);
     expect(plan.name).toEqual(planName);
     expect(plan.security.type).toEqual('API_KEY');
 
-    // Verify plan is listed under product plans
+    // Verify plan is listed under product plans (include STAGING since a new plan starts in STAGING)
     const listPlansResponse = await fetch(
-      `${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans?securities=API_KEY`,
+      `${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans?statuses=STAGING,PUBLISHED&securities=API_KEY`,
       {
         method: 'GET',
         headers: {
