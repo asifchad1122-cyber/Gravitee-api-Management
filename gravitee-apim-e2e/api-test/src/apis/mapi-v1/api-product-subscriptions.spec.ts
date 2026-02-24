@@ -123,17 +123,14 @@ describe('API Product subscriptions (management v2)', () => {
     });
 
     // Create API via Management V2 with same admin credentials as API Product (avoids 403 on product create)
-    const importResponse = await fetch(
-      `${managementV2BaseUrl}/environments/${envId}/apis/_import/definition`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: authHeader,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(apiImport),
+    const importResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/apis/_import/definition`, {
+      method: 'POST',
+      headers: {
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
       },
-    );
+      body: JSON.stringify(apiImport),
+    });
     expect(importResponse.status).toEqual(201);
     api = (await importResponse.json()) as ApiV4;
     expect(api.id).toBeDefined();
