@@ -17,17 +17,13 @@
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 import 'dotenv/config';
 import fetch from 'node-fetch';
-import { APIsApi, ApiType, ApiV4, HttpListener, Listener, PlanMode, PlanSecurityType } from '@gravitee/management-v2-webclient-sdk/src/lib';
-import { forManagementV2AsApiUser } from '@gravitee/utils/configuration';
+import { ApiType, ApiV4, HttpListener, PlanMode, PlanSecurityType } from '@gravitee/management-v2-webclient-sdk/src/lib';
 import { MAPIV2ApisFaker } from '@gravitee/fixtures/management/MAPIV2ApisFaker';
 import { MAPIV2PlansFaker } from '@gravitee/fixtures/management/MAPIV2PlansFaker';
-import { created } from '@lib/jest-utils';
 import { faker } from '@faker-js/faker';
 
 const envId = 'DEFAULT';
 const orgId = 'DEFAULT';
-
-const v2ApisResourceAsApiPublisher = new APIsApi(forManagementV2AsApiUser());
 
 const managementBaseUrl = process.env.MANAGEMENT_BASE_URL;
 const managementV2BaseUrl = process.env.MANAGEMENT_V2_BASE_URL;
@@ -45,6 +41,16 @@ if (!adminUsername || !adminPassword) {
 }
 
 const authHeader = `Basic ${Buffer.from(`${adminUsername}:${adminPassword}`).toString('base64')}`;
+
+/**
+ * All Management V2 API Product requests use this (admin).
+ * Create requires ENVIRONMENT_API_PRODUCT[CREATE]; ensure admin has that role.
+ */
+const v2ApiProductsResourceAsAdmin = {
+  baseUrl: managementV2BaseUrl,
+  authHeader,
+  envId,
+};
 
 interface ApiProduct {
   id: string;
@@ -84,46 +90,53 @@ describe('API Product subscriptions (management v2)', () => {
     const uniqueSuffix = Date.now();
 
     //
-    // 0. Create a V4 PROXY API allowed in API Products
+    // 0. Create a V4 PROXY API allowed in API Products (HTTP listener must have entrypoints for start/deploy)
     //
-    const listeners: Listener[] = [
-      {
-        type: 'HTTP',
-        paths: [
+    const path = `/product-subscriptions-${faker.string.alphanumeric(8).toLowerCase()}`;
+    const apiImport = MAPIV2ApisFaker.apiImportV4({
+      api: MAPIV2ApisFaker.apiV4Proxy({
+        type: ApiType.PROXY,
+        listeners: [
           {
-            path: `/product-subscriptions-${faker.string.alphanumeric(8).toLowerCase()}`,
+            type: 'HTTP',
+            paths: [{ path }],
+            entrypoints: [{ type: 'http-proxy' }],
           },
         ],
-      },
-    ];
-
-    const apiToCreate = MAPIV2ApisFaker.newApi({
-      type: ApiType.PROXY,
-      listeners,
-      endpointGroups: [
-        {
-          name: 'default-group',
-          type: 'http-proxy',
-          endpoints: [
-            {
-              name: 'default',
-              type: 'http-proxy',
-              configuration: {
-                target: process.env.HTTPBIN_BASE_URL ?? 'http://localhost:8082',
+        endpointGroups: [
+          {
+            name: 'default-group',
+            type: 'http-proxy',
+            endpoints: [
+              {
+                name: 'default',
+                type: 'http-proxy',
+                configuration: {
+                  target: process.env.HTTPBIN_BASE_URL ?? 'http://localhost:8082',
+                },
               },
-            },
-          ],
-        },
-      ],
-      allowedInApiProducts: true,
+            ],
+          },
+        ],
+        allowedInApiProducts: true,
+      }),
     });
 
-    api = (await created(
-      v2ApisResourceAsApiPublisher.createApiRaw({
-        envId,
-        createApiV4: apiToCreate,
-      }),
-    )) as ApiV4;
+    // Create API via Management V2 with same admin credentials as API Product (avoids 403 on product create)
+    const importResponse = await fetch(
+      `${managementV2BaseUrl}/environments/${envId}/apis/_import/definition`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(apiImport),
+      },
+    );
+    expect(importResponse.status).toEqual(201);
+    api = (await importResponse.json()) as ApiV4;
+    expect(api.id).toBeDefined();
 
     // Create application (management v1)
     const appResponse = await fetch(`${managementBaseUrl}/organizations/${orgId}/environments/${envId}/applications`, {
@@ -142,20 +155,23 @@ describe('API Product subscriptions (management v2)', () => {
     application = (await appResponse.json()) as Application;
     expect(application.id).toBeDefined();
 
-    // Create API Product (management v2) and attach the V4 API
-    const productResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products`, {
-      method: 'POST',
-      headers: {
-        Authorization: authHeader,
-        'Content-Type': 'application/json',
+    // Create API Product (management v2) and attach the V4 API — requires ENVIRONMENT_API_PRODUCT[CREATE]
+    const productResponse = await fetch(
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: `e2e-product-subscriptions-${uniqueSuffix}`,
+          description: 'E2E API Product for subscription tests',
+          version: '1.0.0',
+          apiIds: [api.id],
+        }),
       },
-      body: JSON.stringify({
-        name: `e2e-product-subscriptions-${uniqueSuffix}`,
-        description: 'E2E API Product for subscription tests',
-        version: '1.0.0',
-        apiIds: [api.id],
-      }),
-    });
+    );
     expect(productResponse.status).toEqual(201);
     apiProduct = (await productResponse.json()) as ApiProduct;
     expect(apiProduct.id).toBeDefined();
@@ -169,14 +185,17 @@ describe('API Product subscriptions (management v2)', () => {
       security: { type: PlanSecurityType.API_KEY },
       validation: 'AUTO',
     });
-    const autoPlanResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans`, {
-      method: 'POST',
-      headers: {
-        Authorization: authHeader,
-        'Content-Type': 'application/json',
+    const autoPlanResponse = await fetch(
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/plans`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(autoPlanPayload),
       },
-      body: JSON.stringify(autoPlanPayload),
-    });
+    );
     expect(autoPlanResponse.status).toEqual(201);
     autoPlan = (await autoPlanResponse.json()) as ApiProductPlan;
     expect(autoPlan.id).toBeDefined();
@@ -190,25 +209,28 @@ describe('API Product subscriptions (management v2)', () => {
       security: { type: PlanSecurityType.API_KEY },
       validation: 'MANUAL',
     });
-    const manualPlanResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans`, {
-      method: 'POST',
-      headers: {
-        Authorization: authHeader,
-        'Content-Type': 'application/json',
+    const manualPlanResponse = await fetch(
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/plans`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(manualPlanPayload),
       },
-      body: JSON.stringify(manualPlanPayload),
-    });
+    );
     expect(manualPlanResponse.status).toEqual(201);
     manualPlan = (await manualPlanResponse.json()) as ApiProductPlan;
     expect(manualPlan.id).toBeDefined();
 
     // Publish both plans so they can be subscribed
     const publishAutoResponse = await fetch(
-      `${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans/${autoPlan.id}/_publish`,
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/plans/${autoPlan.id}/_publish`,
       {
         method: 'POST',
         headers: {
-          Authorization: authHeader,
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
         },
       },
     );
@@ -217,11 +239,11 @@ describe('API Product subscriptions (management v2)', () => {
     expect(autoPlan.status).toEqual('PUBLISHED');
 
     const publishManualResponse = await fetch(
-      `${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/plans/${manualPlan.id}/_publish`,
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/plans/${manualPlan.id}/_publish`,
       {
         method: 'POST',
         headers: {
-          Authorization: authHeader,
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
         },
       },
     );
@@ -235,17 +257,20 @@ describe('API Product subscriptions (management v2)', () => {
    * AUTO validation should directly result in an ACCEPTED / ACTIVE subscription.
    */
   test('should create subscription with AUTO validation plan', async () => {
-    const response = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/subscriptions`, {
-      method: 'POST',
-      headers: {
-        Authorization: authHeader,
-        'Content-Type': 'application/json',
+    const response = await fetch(
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/subscriptions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          applicationId: application.id,
+          planId: autoPlan.id,
+        }),
       },
-      body: JSON.stringify({
-        applicationId: application.id,
-        planId: autoPlan.id,
-      }),
-    });
+    );
 
     expect(response.status).toEqual(201);
     subscriptionAuto = (await response.json()) as Subscription;
@@ -260,17 +285,20 @@ describe('API Product subscriptions (management v2)', () => {
    * MANUAL validation should create a PENDING subscription which can be ACCEPTED.
    */
   test('should create PENDING subscription then accept it for MANUAL plan', async () => {
-    const createResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/subscriptions`, {
-      method: 'POST',
-      headers: {
-        Authorization: authHeader,
-        'Content-Type': 'application/json',
+    const createResponse = await fetch(
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/subscriptions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          applicationId: application.id,
+          planId: manualPlan.id,
+        }),
       },
-      body: JSON.stringify({
-        applicationId: application.id,
-        planId: manualPlan.id,
-      }),
-    });
+    );
 
     expect(createResponse.status).toEqual(201);
     subscriptionManual = (await createResponse.json()) as Subscription;
@@ -278,11 +306,11 @@ describe('API Product subscriptions (management v2)', () => {
     expect(subscriptionManual.status).toEqual('PENDING');
 
     const acceptResponse = await fetch(
-      `${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/subscriptions/${subscriptionManual.id}/_accept`,
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/subscriptions/${subscriptionManual.id}/_accept`,
       {
         method: 'POST',
         headers: {
-          Authorization: authHeader,
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ reason: 'Approved by e2e test' }),
@@ -298,36 +326,65 @@ describe('API Product subscriptions (management v2)', () => {
    * Scenario C — Reject subscription
    */
   test('should reject a PENDING subscription', async () => {
-    const createResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/subscriptions`, {
+    // Use a dedicated application for this scenario to avoid conflicts with other subscriptions
+    const rejectAppResponse = await fetch(`${managementBaseUrl}/organizations/${orgId}/environments/${envId}/applications`, {
       method: 'POST',
       headers: {
         Authorization: authHeader,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        applicationId: application.id,
-        planId: manualPlan.id,
+        name: `e2e-app-api-product-reject-${Date.now()}`,
+        description: 'E2E application for API Product reject subscription test',
+        type: 'SIMPLE',
       }),
     });
+    expect(rejectAppResponse.status).toEqual(201);
+    const rejectApp = (await rejectAppResponse.json()) as Application;
+
+    const createResponse = await fetch(
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/subscriptions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          applicationId: rejectApp.id,
+          planId: manualPlan.id,
+        }),
+      },
+    );
     expect(createResponse.status).toEqual(201);
     const toReject = (await createResponse.json()) as Subscription;
     expect(toReject.status).toEqual('PENDING');
 
     const rejectResponse = await fetch(
-      `${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/subscriptions/${toReject.id}/_reject`,
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/subscriptions/${toReject.id}/_reject`,
       {
         method: 'POST',
         headers: {
-          Authorization: authHeader,
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ reason: 'Rejected by e2e test' }),
       },
     );
 
+    // Backend 500 here often points to notification/template layer (e.g. TemplateDataFetcher) when
+    // building data for API Product subscription reject — fix in gravitee-apim-infra-notification.
     expect(rejectResponse.status).toEqual(200);
     const rejected = (await rejectResponse.json()) as Subscription;
     expect(rejected.status).toEqual('REJECTED');
+
+    // Clean up scenario-specific application
+    await fetch(`${managementBaseUrl}/organizations/${orgId}/environments/${envId}/applications/${rejectApp.id}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: authHeader,
+      },
+    });
   });
 
   /**
@@ -335,27 +392,46 @@ describe('API Product subscriptions (management v2)', () => {
    * Ensures that after a subscription is closed, a new one can be created.
    */
   test('should allow re-subscribe after subscription is closed', async () => {
-    // Create & accept subscription
-    const createResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/subscriptions`, {
+    // Use a dedicated application for this scenario to ensure we control the full lifecycle
+    const resubAppResponse = await fetch(`${managementBaseUrl}/organizations/${orgId}/environments/${envId}/applications`, {
       method: 'POST',
       headers: {
         Authorization: authHeader,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        applicationId: application.id,
-        planId: manualPlan.id,
+        name: `e2e-app-api-product-resub-${Date.now()}`,
+        description: 'E2E application for API Product re-subscribe test',
+        type: 'SIMPLE',
       }),
     });
+    expect(resubAppResponse.status).toEqual(201);
+    const resubApp = (await resubAppResponse.json()) as Application;
+
+    // Create & accept subscription
+    const createResponse = await fetch(
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/subscriptions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          applicationId: resubApp.id,
+          planId: manualPlan.id,
+        }),
+      },
+    );
     expect(createResponse.status).toEqual(201);
     const created = (await createResponse.json()) as Subscription;
 
     const acceptResponse = await fetch(
-      `${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/subscriptions/${created.id}/_accept`,
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/subscriptions/${created.id}/_accept`,
       {
         method: 'POST',
         headers: {
-          Authorization: authHeader,
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ reason: 'Approved for close scenario' }),
@@ -365,11 +441,11 @@ describe('API Product subscriptions (management v2)', () => {
 
     // Close subscription
     const closeResponse = await fetch(
-      `${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/subscriptions/${created.id}/_close`,
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/subscriptions/${created.id}/_close`,
       {
         method: 'POST',
         headers: {
-          Authorization: authHeader,
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
         },
       },
     );
@@ -378,20 +454,31 @@ describe('API Product subscriptions (management v2)', () => {
     expect(closed.status).toEqual('CLOSED');
 
     // Re-subscribe with same application & plan
-    const resubscribeResponse = await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}/subscriptions`, {
-      method: 'POST',
-      headers: {
-        Authorization: authHeader,
-        'Content-Type': 'application/json',
+    const resubscribeResponse = await fetch(
+      `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}/subscriptions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: v2ApiProductsResourceAsAdmin.authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          applicationId: resubApp.id,
+          planId: manualPlan.id,
+        }),
       },
-      body: JSON.stringify({
-        applicationId: application.id,
-        planId: manualPlan.id,
-      }),
-    });
+    );
     expect(resubscribeResponse.status).toEqual(201);
     const resubscribed = (await resubscribeResponse.json()) as Subscription;
     expect(resubscribed.id).not.toEqual(created.id);
+
+    // Clean up scenario-specific application
+    await fetch(`${managementBaseUrl}/organizations/${orgId}/environments/${envId}/applications/${resubApp.id}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: authHeader,
+      },
+    });
   });
 
   afterAll(async () => {
@@ -405,12 +492,15 @@ describe('API Product subscriptions (management v2)', () => {
     }
 
     if (apiProduct?.id) {
-      await fetch(`${managementV2BaseUrl}/environments/${envId}/api-products/${apiProduct.id}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: authHeader,
+      await fetch(
+        `${v2ApiProductsResourceAsAdmin.baseUrl}/environments/${v2ApiProductsResourceAsAdmin.envId}/api-products/${apiProduct.id}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: v2ApiProductsResourceAsAdmin.authHeader,
+          },
         },
-      });
+      );
     }
   });
 });
