@@ -40,8 +40,10 @@ describe('API Product with JWT plan - gateway security enforcement', () => {
   let planId: string;
   let applicationId: string;
   let subscriptionId: string;
+  let CLIENT_ID: string;
 
   beforeAll(async () => {
+    CLIENT_ID = 'my-test-client-id-' + faker.string.alphanumeric(4);
     const managementV2BaseUrl = process.env.MANAGEMENT_V2_BASE_URL;
     const managementBaseUrl = process.env.MANAGEMENT_BASE_URL;
     const adminUsername = process.env.ADMIN_USERNAME;
@@ -172,7 +174,11 @@ describe('API Product with JWT plan - gateway security enforcement', () => {
       body: JSON.stringify({
         name: `e2e-product-jwt-app-${Date.now()}`,
         description: 'Application for product JWT plan',
-        type: 'SIMPLE',
+        settings: {
+          app: {
+            client_id: CLIENT_ID, // This is the missing piece
+          },
+        },
       }),
     });
     expect(appResponse.status).toEqual(201);
@@ -188,6 +194,7 @@ describe('API Product with JWT plan - gateway security enforcement', () => {
       body: JSON.stringify({
         applicationId,
         planId,
+        clientId: CLIENT_ID,
       }),
     });
     expect(subscriptionResponse.status).toEqual(201);
@@ -202,7 +209,7 @@ describe('API Product with JWT plan - gateway security enforcement', () => {
         envId,
         apiId: api.id,
       }),
-      202,
+      204,
     );
 
     await succeed(
