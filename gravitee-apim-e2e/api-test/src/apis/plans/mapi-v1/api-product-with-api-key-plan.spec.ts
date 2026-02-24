@@ -207,7 +207,7 @@ describe('API Product with API_KEY plan - subscription and revoke flow', () => {
         envId,
         apiId: api.id,
       }),
-      202,
+      204,
     );
 
     await succeed(
@@ -217,6 +217,7 @@ describe('API Product with API_KEY plan - subscription and revoke flow', () => {
       }),
       202,
     );
+    await new Promise((r) => setTimeout(r, 6000));
   });
 
   test('should allow gateway traffic with generated API Key (200)', async () => {
@@ -234,7 +235,7 @@ describe('API Product with API_KEY plan - subscription and revoke flow', () => {
       subscriptionId,
       apiKey,
     });
-    expect(revokeResponse.raw.status).toEqual(200);
+    expect(revokeResponse.raw.status).toEqual(204);
 
     const response = await fetch(`${process.env.GATEWAY_BASE_URL}${contextPath}`, {
       method: 'GET',
@@ -249,6 +250,16 @@ describe('API Product with API_KEY plan - subscription and revoke flow', () => {
   afterAll(async () => {
     // Best-effort cleanup of API; product and application will typically be cleaned by environment reset
     if (api?.id) {
+      // 1. Stop API first
+      await succeed(
+        v2ApisResourceAsApiPublisher.stopApiRaw({
+          envId,
+          apiId: api.id,
+        }),
+        204,
+      );
+
+      // 2. Then delete
       await noContent(
         v2ApisResourceAsApiPublisher.deleteApiRaw({
           envId,
