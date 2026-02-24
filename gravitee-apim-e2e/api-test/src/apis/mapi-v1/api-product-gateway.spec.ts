@@ -204,8 +204,10 @@ describe('API Product gateway behavior (API Key)', () => {
   });
 
   test('should return 200 with valid API Key', async () => {
-    await fetchGatewaySuccess({
-      contextPath,
+    const fullUrl = `${process.env.GATEWAY_BASE_URL}${contextPath}`;
+
+    await fetch(fullUrl, {
+      method: 'GET',
       headers: {
         'X-Gravitee-Api-Key': apiKey,
       },
