@@ -78,7 +78,7 @@ describe('API Product with API_KEY plan - subscription and revoke flow', () => {
                 name: 'default',
                 type: 'http-proxy',
                 configuration: {
-                  target: `${process.env.WIREMOCK_BASE_URL}/hello`,
+                  target: process.env.HTTPBIN_BASE_URL ?? 'http://localhost:8082',
                 },
               },
             ],
@@ -236,6 +236,7 @@ describe('API Product with API_KEY plan - subscription and revoke flow', () => {
       apiKey,
     });
     expect(revokeResponse.raw.status).toEqual(204);
+    await new Promise((resolve) => setTimeout(resolve, 6000));
 
     const response = await fetch(`${process.env.GATEWAY_BASE_URL}${contextPath}`, {
       method: 'GET',
