@@ -75,9 +75,12 @@ public class DashboardDomainService {
     }
 
     private void validate(Dashboard dashboard) {
-        if (dashboard.getName().isBlank()) {
-            throw new ValidationDomainException("Dashboard name cannot be blank");
-        }
+        ofNullable(dashboard.getName()).ifPresent(name -> {
+            if (name.isBlank()) {
+                throw new ValidationDomainException("Dashboard name cannot be blank");
+            }
+        });
+
         ofNullable(dashboard.getWidgets()).ifPresent(this::validateWidgets);
         ofNullable(dashboard.getLabels()).ifPresent(this::validateLabels);
     }

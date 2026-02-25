@@ -144,6 +144,20 @@ class UpdateDashboardUseCaseTest {
                 useCase.execute(new UpdateDashboardUseCase.Input(DASHBOARD_ID, updatedDashboard, auditInfo()))
             ).isInstanceOf(DashboardNotFoundException.class);
         }
+
+        @Test
+        void should_keep_old_name_when_new_name_is_null() {
+            var existing = Dashboard.builder().id(DASHBOARD_ID).organizationId("org-1").name("Old").widgets(List.of()).build();
+            dashboardCrudServiceInMemory.initWith(List.of(existing));
+
+            var updatedDashboard = Dashboard.builder().name(null).widgets(List.of(widgetWithMeasuresRequest())).build();
+            var output = useCase.execute(new UpdateDashboardUseCase.Input(DASHBOARD_ID, updatedDashboard, auditInfo()));
+
+            assertThat(output.dashboard().getName()).isEqualTo("Old");
+            assertThat(dashboardCrudServiceInMemory.storage()).hasSize(1);
+            assertThat(dashboardCrudServiceInMemory.storage().getFirst().getName()).isEqualTo("Old");
+            assertThat(auditCrudServiceInMemory.storage()).hasSize(1);
+        }
     }
 
     @Nested
