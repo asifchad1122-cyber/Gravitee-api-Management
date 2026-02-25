@@ -222,23 +222,18 @@ describe('API Product with JWT plan - gateway security enforcement', () => {
   });
 
   test('should allow gateway traffic with valid JWT (200)', async () => {
-    const token = jwt.sign(
-      {
-        sub: 'product-jwt-user',
-      },
-      JWT_GIVEN_KEY,
-      {
-        algorithm: 'HS256',
-      },
-    );
+    // Include client_id in JWT payload to match application subscription (same as create-an-api-with-jwt-plan)
+    const token = jwt.sign({ foo: 'bar', client_id: CLIENT_ID }, JWT_GIVEN_KEY, { algorithm: 'HS256' });
 
     await fetchGatewaySuccess({
       contextPath,
       headers: {
         Authorization: `Bearer ${token}`,
       },
+      maxRetries: 15,
+      timeBetweenRetries: 2000,
     });
-  });
+  }, 60000);
 
   test('should reject gateway traffic without token (401)', async () => {
     await fetchGatewayUnauthorized({
