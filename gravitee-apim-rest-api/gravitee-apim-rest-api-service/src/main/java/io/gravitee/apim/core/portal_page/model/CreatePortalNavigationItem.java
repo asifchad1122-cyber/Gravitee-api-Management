@@ -33,6 +33,7 @@ public final class CreatePortalNavigationItem {
     private PortalNavigationItemType type;
     private PortalNavigationItemId parentId;
     private PortalPageContentId portalPageContentId;
+    private PortalPageContentType contentType;
     private String url;
     private String apiId;
     private PortalVisibility visibility;

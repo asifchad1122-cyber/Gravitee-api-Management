@@ -24,6 +24,7 @@ import io.gravitee.rest.api.management.v2.rest.model.CreatePortalNavigationFolde
 import io.gravitee.rest.api.management.v2.rest.model.CreatePortalNavigationLink;
 import io.gravitee.rest.api.management.v2.rest.model.CreatePortalNavigationPage;
 import io.gravitee.rest.api.management.v2.rest.model.PortalNavigationItem;
+import io.gravitee.rest.api.management.v2.rest.model.PortalPageContentType;
 import io.gravitee.rest.api.management.v2.rest.model.UpdatePortalNavigationApi;
 import io.gravitee.rest.api.management.v2.rest.model.UpdatePortalNavigationFolder;
 import io.gravitee.rest.api.management.v2.rest.model.UpdatePortalNavigationLink;
@@ -115,6 +116,11 @@ public interface PortalNavigationItemsMapper {
 
     default String map(io.gravitee.apim.core.portal_page.model.PortalNavigationItemId id) {
         return id != null ? id.json() : null;
+    }
+
+    default io.gravitee.apim.core.portal_page.model.PortalPageContentType map(PortalPageContentType type) {
+        if (type == null) return null;
+        return io.gravitee.apim.core.portal_page.model.PortalPageContentType.valueOf(type.name());
     }
 
     default io.gravitee.apim.core.portal_page.model.UpdatePortalNavigationItem map(

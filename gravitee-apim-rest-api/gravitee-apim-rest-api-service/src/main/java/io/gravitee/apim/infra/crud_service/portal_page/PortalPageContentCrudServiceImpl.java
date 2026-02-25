@@ -17,10 +17,13 @@ package io.gravitee.apim.infra.crud_service.portal_page;
 
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
+import io.gravitee.apim.core.open_api.OpenApi;
 import io.gravitee.apim.core.portal_page.crud_service.PortalPageContentCrudService;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
+import io.gravitee.apim.core.portal_page.model.OpenApiPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
+import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
 import io.gravitee.apim.infra.adapter.PortalPageContentAdapter;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.PortalPageContentRepository;
@@ -34,6 +37,7 @@ import org.springframework.stereotype.Service;
 public class PortalPageContentCrudServiceImpl implements PortalPageContentCrudService {
 
     private String defaultPortalPageContent;
+    private String defaultOpenApiPageContent;
     private final PortalPageContentRepository portalPageContentRepository;
     private final PortalPageContentAdapter portalPageContentAdapter = PortalPageContentAdapter.INSTANCE;
 
@@ -54,14 +58,22 @@ public class PortalPageContentCrudServiceImpl implements PortalPageContentCrudSe
     }
 
     @Override
-    public PortalPageContent<?> createDefault(String organizationId, String environmentId) {
+    public PortalPageContent<?> createDefault(String organizationId, String environmentId, PortalPageContentType contentType) {
         final var pageContentId = PortalPageContentId.random();
-        final var portalPageContent = new GraviteeMarkdownPageContent(
-            pageContentId,
-            organizationId,
-            environmentId,
-            new GraviteeMarkdown(getDefaultPortalPageContent())
-        );
+        PortalPageContent<?> portalPageContent = switch (contentType) {
+            case OPENAPI -> new OpenApiPageContent(
+                pageContentId,
+                organizationId,
+                environmentId,
+                OpenApi.of(getDefaultOpenApiPageContent())
+            );
+            case GRAVITEE_MARKDOWN -> new GraviteeMarkdownPageContent(
+                pageContentId,
+                organizationId,
+                environmentId,
+                new GraviteeMarkdown(getDefaultPortalPageContent())
+            );
+        };
         return this.create(portalPageContent);
     }
 
@@ -97,5 +109,17 @@ public class PortalPageContentCrudServiceImpl implements PortalPageContentCrudSe
             }
         }
         return defaultPortalPageContent;
+    }
+
+    private String getDefaultOpenApiPageContent() {
+        if (defaultOpenApiPageContent == null) {
+            try {
+                final var resource = new ClassPathResource("templates/default-portal-openapi-page-content.yaml");
+                defaultOpenApiPageContent = resource.getContentAsString(StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new IllegalStateException("Could not load default OpenAPI portal page template", e);
+            }
+        }
+        return defaultOpenApiPageContent;
     }
 }
