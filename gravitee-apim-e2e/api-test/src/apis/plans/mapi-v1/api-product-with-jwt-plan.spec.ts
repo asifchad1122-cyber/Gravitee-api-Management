@@ -81,7 +81,7 @@ describe('API Product with JWT plan - gateway security enforcement', () => {
                 name: 'default',
                 type: 'http-proxy',
                 configuration: {
-                  target: process.env.HTTPBIN_BASE_URL ?? 'http://localhost:8082',
+                  target: `${process.env.WIREMOCK_BASE_URL}/hello`,
                 },
               },
             ],
@@ -248,6 +248,16 @@ describe('API Product with JWT plan - gateway security enforcement', () => {
 
   afterAll(async () => {
     if (api?.id) {
+      // 1. Stop API first
+      await succeed(
+        v2ApisResourceAsApiPublisher.stopApiRaw({
+          envId,
+          apiId: api.id,
+        }),
+        204,
+      );
+
+      // 2. Then delete
       await noContent(
         v2ApisResourceAsApiPublisher.deleteApiRaw({
           envId,

@@ -112,7 +112,7 @@ describe('API Product subscriptions (management v2)', () => {
                 name: 'default',
                 type: 'http-proxy',
                 configuration: {
-                  target: process.env.HTTPBIN_BASE_URL ?? 'http://localhost:8082',
+                  target: `${process.env.WIREMOCK_BASE_URL}/hello`,
                 },
               },
             ],
