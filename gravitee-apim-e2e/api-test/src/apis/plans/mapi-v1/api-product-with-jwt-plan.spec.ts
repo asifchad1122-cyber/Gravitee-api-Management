@@ -219,6 +219,9 @@ describe('API Product with JWT plan - gateway security enforcement', () => {
       }),
       202,
     );
+
+    // Allow gateway time to sync deployment before hitting the proxy (same as api-product-with-api-key-plan)
+    await new Promise((r) => setTimeout(r, 6000));
   });
 
   test('should allow gateway traffic with valid JWT (200)', async () => {
