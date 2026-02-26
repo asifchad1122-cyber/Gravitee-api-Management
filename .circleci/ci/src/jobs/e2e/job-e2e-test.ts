@@ -87,6 +87,6 @@ fi`,
         path: './gravitee-apim-e2e/.logs',
       }),
     ];
-    return new reusable.ParameterizedJob(E2ETestJob.jobName, UbuntuExecutor.create(), E2ETestJob.customParametersList, steps);
+    return new reusable.ParameterizedJob(E2ETestJob.jobName, UbuntuExecutor.create('large'), E2ETestJob.customParametersList, steps);
   }
 }
