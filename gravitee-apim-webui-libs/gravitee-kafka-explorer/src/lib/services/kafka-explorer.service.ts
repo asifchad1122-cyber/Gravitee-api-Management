@@ -17,7 +17,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
-import { DescribeClusterResponse, DescribeTopicResponse, ListTopicsResponse } from '../models/kafka-cluster.model';
+import { DescribeClusterResponse, DescribeConsumerGroupResponse, DescribeTopicResponse, ListConsumerGroupsResponse, ListTopicsResponse } from '../models/kafka-cluster.model';
 
 @Injectable({
   providedIn: 'root',
@@ -41,5 +41,19 @@ export class KafkaExplorerService {
 
   describeTopic(baseURL: string, clusterId: string, topicName: string): Observable<DescribeTopicResponse> {
     return this.http.post<DescribeTopicResponse>(`${baseURL}/kafka-explorer/describe-topic`, { clusterId, topicName });
+  }
+
+  listConsumerGroups(baseURL: string, clusterId: string, nameFilter?: string, page = 1, perPage = 10): Observable<ListConsumerGroupsResponse> {
+    return this.http.post<ListConsumerGroupsResponse>(
+      `${baseURL}/kafka-explorer/list-consumer-groups`,
+      { clusterId, nameFilter },
+      {
+        params: { page: page.toString(), perPage: perPage.toString() },
+      },
+    );
+  }
+
+  describeConsumerGroup(baseURL: string, clusterId: string, groupId: string): Observable<DescribeConsumerGroupResponse> {
+    return this.http.post<DescribeConsumerGroupResponse>(`${baseURL}/kafka-explorer/describe-consumer-group`, { clusterId, groupId });
   }
 }
