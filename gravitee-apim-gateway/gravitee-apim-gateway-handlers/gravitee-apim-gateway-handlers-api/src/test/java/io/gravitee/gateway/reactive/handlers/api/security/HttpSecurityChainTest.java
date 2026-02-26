@@ -17,6 +17,7 @@ package io.gravitee.gateway.reactive.handlers.api.security;
 
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_SECURITY_SKIP;
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_SECURITY_TOKEN;
+import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_SECURITY_VERBOSE_401;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -35,6 +36,8 @@ import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.observers.TestObserver;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -174,6 +177,78 @@ class HttpSecurityChainTest {
         obs.assertError(Throwable.class);
         verifyUnauthorized();
         verify(ctx, times(1)).removeInternalAttribute(ATTR_INTERNAL_SECURITY_TOKEN);
+    }
+
+    @Test
+    void shouldReturnGenericMessageWhenVerbose401Disabled() {
+        setupInternalAttributesMock();
+
+        final Plan plan1 = mockPlan("plan1");
+        final SecurityPolicy policy1 = mockSecurityPolicy("plan1", false, false);
+
+        final ArrayList<Plan> plans = new ArrayList<>();
+        plans.add(plan1);
+
+        when(api.getPlans()).thenReturn(plans);
+        lenient().when(policy1.order()).thenReturn(0);
+        when(ctx.interruptWith(any())).thenReturn(Completable.error(new RuntimeException(MOCK_EXCEPTION)));
+
+        final HttpSecurityChain cut = new HttpSecurityChain(api, policyManager, ExecutionPhase.REQUEST);
+        cut.execute(ctx).test();
+
+        verify(ctx).interruptWith(
+            argThat(failure -> {
+                assertEquals(HttpStatusCode.UNAUTHORIZED_401, failure.statusCode());
+                assertEquals(HttpSecurityChain.UNAUTHORIZED_MESSAGE, failure.message());
+                return true;
+            })
+        );
+    }
+
+    @Test
+    void shouldReturnDetailedMessageWhenVerbose401Enabled() {
+        setupInternalAttributesMock();
+
+        // Set verbose401 via internal attribute (as reactors do)
+        ctx.setInternalAttribute(ATTR_INTERNAL_SECURITY_VERBOSE_401, true);
+
+        final Plan plan1 = mockPlan("plan1");
+        final SecurityPolicy policy1 = mockSecurityPolicy("plan1", false, false);
+
+        final ArrayList<Plan> plans = new ArrayList<>();
+        plans.add(plan1);
+
+        when(api.getPlans()).thenReturn(plans);
+        lenient().when(policy1.order()).thenReturn(0);
+        when(ctx.interruptWith(any())).thenReturn(Completable.error(new RuntimeException(MOCK_EXCEPTION)));
+
+        final HttpSecurityChain cut = new HttpSecurityChain(api, policyManager, ExecutionPhase.REQUEST);
+        cut.execute(ctx).test();
+
+        verify(ctx).interruptWith(
+            argThat(failure -> {
+                assertEquals(HttpStatusCode.UNAUTHORIZED_401, failure.statusCode());
+                assertEquals("The request did not include an authentication token", failure.message());
+                return true;
+            })
+        );
+    }
+
+    private void setupInternalAttributesMock() {
+        Map<String, Object> internalAttributes = new HashMap<>();
+        doAnswer(inv -> {
+            internalAttributes.put(inv.getArgument(0), inv.getArgument(1));
+            return null;
+        })
+            .when(ctx)
+            .setInternalAttribute(anyString(), any());
+        when(ctx.getInternalAttribute(anyString())).thenAnswer(inv -> internalAttributes.get(inv.<String>getArgument(0)));
+        doAnswer(inv -> {
+            internalAttributes.remove(inv.<String>getArgument(0));
+            return null;
+        })
+            .when(ctx)
+            .removeInternalAttribute(anyString());
     }
 
     private void verifyUnauthorized() {

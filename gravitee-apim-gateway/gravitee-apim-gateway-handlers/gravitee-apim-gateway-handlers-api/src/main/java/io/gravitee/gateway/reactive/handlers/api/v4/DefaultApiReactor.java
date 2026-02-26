@@ -143,6 +143,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
     protected AnalyticsContext analyticsContext;
     private List<ApiService> services;
     private final boolean validateSubscriptionEnabled;
+    private final boolean verbose401Enabled;
     protected List<Acceptor<?>> acceptors;
     protected final LogGuardService logGuardService;
 
@@ -206,6 +207,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
         this.node = node;
         this.lifecycleState = Lifecycle.State.INITIALIZED;
         this.validateSubscriptionEnabled = configuration.getProperty(API_VALIDATE_SUBSCRIPTION_PROPERTY, Boolean.class, true);
+        this.verbose401Enabled = configuration.getProperty("api.security.verbose401", Boolean.class, false);
         this.loggingExcludedResponseType = configuration.getProperty(
             REPORTERS_LOGGING_EXCLUDED_RESPONSE_TYPES_PROPERTY,
             String.class,
@@ -249,6 +251,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
         ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_ANALYTICS_CONTEXT, analyticsContext);
         ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED, analyticsContext.isTracingEnabled());
         ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_VALIDATE_SUBSCRIPTION, validateSubscriptionEnabled);
+        ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_SECURITY_VERBOSE_401, verbose401Enabled);
     }
 
     private void prepareMetrics(HttpExecutionContext ctx) {
