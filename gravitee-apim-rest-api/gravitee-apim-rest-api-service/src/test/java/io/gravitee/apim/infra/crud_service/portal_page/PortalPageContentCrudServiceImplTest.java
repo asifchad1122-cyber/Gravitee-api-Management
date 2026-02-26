@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
+import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
 import io.gravitee.apim.infra.adapter.PortalPageContentAdapter;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.PortalPageContentRepository;
@@ -108,6 +109,27 @@ class PortalPageContentCrudServiceImplTest {
             verify(repository).create(captor.capture());
             assertThat(captor.getValue().getType()).isEqualTo(PortalPageContent.Type.GRAVITEE_MARKDOWN);
             assertThat(captor.getValue().getContent()).isEqualTo(defaultContent);
+            assertThat(captor.getValue().getOrganizationId()).isEqualTo(ORGANIZATION_ID);
+            assertThat(captor.getValue().getEnvironmentId()).isEqualTo(ENVIRONMENT_ID);
+        }
+
+        @Test
+        void should_create_a_default_openapi_page_content() throws TechnicalException {
+            String defaultOpenApiContent;
+            try {
+                final var resource = new ClassPathResource("templates/default-portal-openapi-page-content.yaml");
+                defaultOpenApiContent = resource.getContentAsString(StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new IllegalStateException("Could not load default OpenAPI portal page template", e);
+            }
+
+            // When
+            service.createDefault(ORGANIZATION_ID, ENVIRONMENT_ID, PortalPageContentType.OPENAPI);
+
+            // Then
+            verify(repository).create(captor.capture());
+            assertThat(captor.getValue().getType()).isEqualTo(PortalPageContent.Type.OPENAPI);
+            assertThat(captor.getValue().getContent()).isEqualTo(defaultOpenApiContent);
             assertThat(captor.getValue().getOrganizationId()).isEqualTo(ORGANIZATION_ID);
             assertThat(captor.getValue().getEnvironmentId()).isEqualTo(ENVIRONMENT_ID);
         }
