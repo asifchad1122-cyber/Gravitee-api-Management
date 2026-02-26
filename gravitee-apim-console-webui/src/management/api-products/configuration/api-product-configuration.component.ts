@@ -178,7 +178,7 @@ export class ApiProductConfigurationComponent {
       .afterClosed()
       .pipe(
         filter((confirm): confirm is true => confirm === true),
-        switchMap(() => this.apiProductV2Service.deleteAllApisFromApiProduct(apiProductId)),
+        switchMap(() => this.apiProductV2Service.updateApiProductApis(apiProductId, [])),
         tap(() => {
           this.snackBarService.success('All APIs have been removed from the API Product.');
           this.onReloadDetails();
@@ -204,7 +204,7 @@ export class ApiProductConfigurationComponent {
           title: 'Delete API Product',
           content: 'Are you sure you want to delete this API Product?',
           confirmButton: 'Yes, delete it',
-          validationMessage: `Please, type in the name of the API Product ${product.name} to confirm.`,
+          validationMessage: `Please, type in the name of the API Product <code>${product.name}</code> to confirm.`,
           validationValue: product.name,
           warning: 'This operation is irreversible.',
         },
