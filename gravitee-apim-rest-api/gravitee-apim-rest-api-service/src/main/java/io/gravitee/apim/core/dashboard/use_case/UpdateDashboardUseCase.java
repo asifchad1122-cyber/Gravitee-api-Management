@@ -52,7 +52,7 @@ public class UpdateDashboardUseCase {
 
         var updated = existing
             .toBuilder()
-            .name(input.dashboard().getName())
+            .name(input.dashboard().getName() == null ? existing.getName() : input.dashboard.getName())
             .labels(input.dashboard().getLabels())
             .widgets(input.dashboard().getWidgets())
             .lastModified(ZonedDateTime.now(TimeProvider.clock()))

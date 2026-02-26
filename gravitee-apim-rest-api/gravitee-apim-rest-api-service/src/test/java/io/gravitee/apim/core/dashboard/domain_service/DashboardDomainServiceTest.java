@@ -16,12 +16,12 @@
 package io.gravitee.apim.core.dashboard.domain_service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import inmemory.DashboardCrudServiceInMemory;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryValidator;
-import io.gravitee.apim.core.dashboard.exception.DashboardNotFoundException;
 import io.gravitee.apim.core.dashboard.model.Dashboard;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.infra.domain_service.analytics_engine.definition.AnalyticsDefinitionYAMLQueryService;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -114,6 +114,15 @@ class DashboardDomainServiceTest {
 
             assertThat(result).isEqualTo(updated);
             assertThat(dashboardCrudServiceInMemory.storage()).containsExactly(updated);
+        }
+
+        @Test
+        void should_throw_exception_update_dashboard() {
+            var dashboard = Dashboard.builder().id(DASHBOARD_ID).name("Original").widgets(null).build();
+            dashboardCrudServiceInMemory.initWith(List.of(dashboard));
+
+            var updated = Dashboard.builder().id(DASHBOARD_ID).name("").widgets(null).build();
+            assertThrows(ValidationDomainException.class, () -> domainService.update(updated));
         }
     }
 
