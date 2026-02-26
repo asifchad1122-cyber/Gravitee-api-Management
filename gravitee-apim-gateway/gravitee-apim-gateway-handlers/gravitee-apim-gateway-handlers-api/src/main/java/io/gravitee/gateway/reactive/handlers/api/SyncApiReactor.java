@@ -131,6 +131,7 @@ public class SyncApiReactor extends AbstractLifecycleComponent<ReactorHandler> i
     protected HttpSecurityChain httpSecurityChain;
     protected List<Acceptor<?>> acceptors;
     private final LogGuardService logGuardService;
+    private final boolean verbose401Enabled;
 
     public SyncApiReactor(
         final Api api,
@@ -186,6 +187,7 @@ public class SyncApiReactor extends AbstractLifecycleComponent<ReactorHandler> i
             null
         );
         this.loggingMaxSize = configuration.getProperty(REPORTERS_LOGGING_MAX_SIZE_PROPERTY, String.class, null);
+        this.verbose401Enabled = configuration.getProperty("api.security.verbose401", Boolean.class, false);
 
         this.processorChainHooks = new ArrayList<>();
         this.invokerHooks = new ArrayList<>();
@@ -224,6 +226,7 @@ public class SyncApiReactor extends AbstractLifecycleComponent<ReactorHandler> i
         ctx.setAttribute(ContextAttributes.ATTR_ENVIRONMENT, api.getEnvironmentId());
         ctx.setInternalAttribute(ATTR_INTERNAL_INVOKER, defaultInvoker);
         ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_ANALYTICS_CONTEXT, analyticsContext);
+        ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_SECURITY_VERBOSE_401, verbose401Enabled);
     }
 
     private void prepareMetrics(HttpExecutionContext ctx) {

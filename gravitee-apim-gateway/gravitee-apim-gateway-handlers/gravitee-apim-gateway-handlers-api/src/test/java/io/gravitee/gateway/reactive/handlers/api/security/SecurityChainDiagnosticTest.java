@@ -35,6 +35,77 @@ class SecurityChainDiagnosticTest {
     }
 
     @Nested
+    @DisplayName("message")
+    class MessageTests {
+
+        @Test
+        @DisplayName("Should return invalid token message when invalidTokenPlans is set")
+        void shouldReturnInvalidTokenMessage() {
+            diagnostic.markPlanHasInvalidToken("plan1");
+
+            assertThat(diagnostic.message()).isEqualTo("The provided authentication token is invalid");
+        }
+
+        @Test
+        @DisplayName("Should return not authorized message when noSubscriptionPlans is set")
+        void shouldReturnNotAuthorizedMessage() {
+            diagnostic.markPlanHasNoSubscription("plan1", "API_KEY", "1234567890abcdef");
+
+            assertThat(diagnostic.message()).isEqualTo("The provided credentials are not authorized");
+        }
+
+        @Test
+        @DisplayName("Should return expired message when expiredSubscriptionPlans is set")
+        void shouldReturnExpiredMessage() {
+            diagnostic.markPlanHasExpiredSubscription("plan1", "app1");
+
+            assertThat(diagnostic.message()).isEqualTo("Access has expired for the provided credentials");
+        }
+
+        @Test
+        @DisplayName("Should return no plan matched message when noMatchingRulePlans is set")
+        void shouldReturnNoMatchingRuleMessage() {
+            diagnostic.markPlanHasNoMachingRule("plan1");
+
+            assertThat(diagnostic.message()).isEqualTo("No plan matched the request");
+        }
+
+        @Test
+        @DisplayName("Should return no token message when noTokenPlans is set")
+        void shouldReturnNoTokenMessage() {
+            diagnostic.markPlanHasNoToken("plan1");
+
+            assertThat(diagnostic.message()).isEqualTo("The request did not include an authentication token");
+        }
+
+        @Test
+        @DisplayName("Should return Unauthorized when no issues are recorded")
+        void shouldReturnUnauthorizedWhenEmpty() {
+            assertThat(diagnostic.message()).isEqualTo("Unauthorized");
+        }
+
+        @Test
+        @DisplayName("Should prioritize invalid token over all other issues")
+        void shouldPrioritizeInvalidTokenOverAll() {
+            diagnostic.markPlanHasNoToken("plan1");
+            diagnostic.markPlanHasNoSubscription("plan2", "CLIENT_ID", "my-client-id");
+            diagnostic.markPlanHasExpiredSubscription("plan3", "app1");
+            diagnostic.markPlanHasInvalidToken("plan4");
+
+            assertThat(diagnostic.message()).isEqualTo("The provided authentication token is invalid");
+        }
+
+        @Test
+        @DisplayName("Should prioritize no subscription over expired subscription")
+        void shouldPrioritizeNoSubscriptionOverExpired() {
+            diagnostic.markPlanHasExpiredSubscription("plan1", "app1");
+            diagnostic.markPlanHasNoSubscription("plan2", "API_KEY", "short");
+
+            assertThat(diagnostic.message()).isEqualTo("The provided credentials are not authorized");
+        }
+    }
+
+    @Nested
     @DisplayName("cause")
     class CauseTests {
 

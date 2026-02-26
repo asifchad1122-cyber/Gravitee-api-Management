@@ -21,6 +21,7 @@ import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_SECURITY_DIAGNOSTIC;
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_SECURITY_SKIP;
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_SECURITY_TOKEN;
+import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_SECURITY_VERBOSE_401;
 import static io.reactivex.rxjava3.core.Completable.defer;
 
 import io.gravitee.gateway.reactive.api.ComponentType;
@@ -83,7 +84,8 @@ public abstract class AbstractSecurityChain<
         return defer(() -> {
             if (!Objects.equals(true, ctx.getInternalAttribute(ATTR_INTERNAL_SECURITY_SKIP))) {
                 ComponentScope.push(ctx, ComponentType.SYSTEM, "security");
-                SecurityChainDiagnostic securityChainDiagnostic = new SecurityChainDiagnostic();
+                Boolean verbose401 = ctx.getInternalAttribute(ATTR_INTERNAL_SECURITY_VERBOSE_401);
+                SecurityChainDiagnostic securityChainDiagnostic = new SecurityChainDiagnostic(Boolean.TRUE.equals(verbose401));
                 ctx.setInternalAttribute(ATTR_INTERNAL_SECURITY_DIAGNOSTIC, securityChainDiagnostic);
                 return chain
                     .concatMapSingle(securityPlan -> continueChain(ctx, securityPlan))
@@ -104,7 +106,7 @@ public abstract class AbstractSecurityChain<
                                 ctx,
                                 new ExecutionFailure(UNAUTHORIZED_401)
                                     .key(PLAN_UNRESOLVABLE)
-                                    .message(UNAUTHORIZED_MESSAGE)
+                                    .message(securityChainDiagnostic.message())
                                     .cause(securityChainDiagnostic.cause())
                             );
                         }
