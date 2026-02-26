@@ -1,0 +1,16 @@
+<!--
+  Copyright (C) 2026 The Gravitee team (http://gravitee.io)
+  Licensed under the Apache License, Version 2.0.
+-->
+<span matDialogTitle>Deploy your API Product</span>
+
+<mat-dialog-content class="content">
+  <p class="mat-body-2">This will synchronize the API Product to gateway instances.</p>
+</mat-dialog-content>
+
+<mat-dialog-actions class="actions" align="end">
+  <button mat-flat-button [mat-dialog-close]="undefined">Cancel</button>
+  <button color="primary" mat-raised-button aria-label="Deploy the API Product" data-testid="deploy_api_product_button" (click)="onDeploy()">
+    Deploy
+  </button>
+</mat-dialog-actions>

@@ -28,6 +28,8 @@ import { CONSTANTS_TESTING, GioTestingModule } from '../../../shared/testing';
 import { ApiProduct } from '../../../entities/management-api-v2/api-product';
 import { Constants } from '../../../entities/Constants';
 import { SnackBarService } from '../../../services-ngx/snack-bar.service';
+import { GioTestingPermissionProvider } from '../../../shared/components/gio-permission/gio-permission.service';
+import { ApiProductV2Service } from '../../../services-ngx/api-product-v2.service';
 
 describe('ApiProductNavigationComponent', () => {
   const API_PRODUCT_ID = 'product-1';
@@ -43,12 +45,27 @@ describe('ApiProductNavigationComponent', () => {
   let httpTestingController: HttpTestingController;
   const fakeSnackBarService = { error: jest.fn(), success: jest.fn() };
 
+  function flushRequests(product: ApiProduct, verifyOk = true): void {
+    httpTestingController.expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/api-products/${API_PRODUCT_ID}`).flush(product);
+    httpTestingController
+      .expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/api-products/${API_PRODUCT_ID}/deployments/_verify`)
+      .flush({ ok: verifyOk });
+  }
+
+  function createFixture(): void {
+    fixture = TestBed.createComponent(ApiProductNavigationComponent);
+    _loader = TestbedHarnessEnvironment.loader(fixture);
+    httpTestingController = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+  }
+
   beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [ApiProductNavigationComponent, RouterOutlet, GioTestingModule, MatIconTestingModule, NoopAnimationsModule],
       providers: [
         { provide: Constants, useValue: CONSTANTS_TESTING },
         { provide: SnackBarService, useValue: fakeSnackBarService },
+        { provide: GioTestingPermissionProvider, useValue: ['api_product-definition-u'] },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -59,11 +76,6 @@ describe('ApiProductNavigationComponent', () => {
         },
       ],
     }).compileComponents();
-
-    fixture = TestBed.createComponent(ApiProductNavigationComponent);
-    _loader = TestbedHarnessEnvironment.loader(fixture);
-    httpTestingController = TestBed.inject(HttpTestingController);
-    fixture.detectChanges();
   });
 
   afterEach(() => {
@@ -72,16 +84,15 @@ describe('ApiProductNavigationComponent', () => {
   });
 
   it('should create', async () => {
-    const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/api-products/${API_PRODUCT_ID}`);
-    req.flush(fakeApiProduct);
+    createFixture();
+    flushRequests(fakeApiProduct);
     await fixture.whenStable();
     expect(fixture.componentInstance).toBeTruthy();
   });
 
   it('should display API product name when loaded', async () => {
-    const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/api-products/${API_PRODUCT_ID}`);
-    expect(req.request.method).toBe('GET');
-    req.flush(fakeApiProduct);
+    createFixture();
+    flushRequests(fakeApiProduct);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -89,8 +100,8 @@ describe('ApiProductNavigationComponent', () => {
   });
 
   it('should display Configuration menu item', async () => {
-    const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/api-products/${API_PRODUCT_ID}`);
-    req.flush(fakeApiProduct);
+    createFixture();
+    flushRequests(fakeApiProduct);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -98,10 +109,95 @@ describe('ApiProductNavigationComponent', () => {
   });
 
   it('should show snackbar on load error', async () => {
-    const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/api-products/${API_PRODUCT_ID}`);
-    req.flush({ message: 'Not found' }, { status: 404, statusText: 'Not Found' });
+    createFixture();
+    httpTestingController
+      .expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/api-products/${API_PRODUCT_ID}`)
+      .flush({ message: 'Not found' }, { status: 404, statusText: 'Not Found' });
+    httpTestingController
+      .expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/api-products/${API_PRODUCT_ID}/deployments/_verify`)
+      .flush({ ok: true });
     await fixture.whenStable();
 
     expect(fakeSnackBarService.error).toHaveBeenCalled();
+  });
+
+  it('should not show out-of-sync banner when API Product is deployed', async () => {
+    createFixture();
+    flushRequests({ ...fakeApiProduct, deploymentState: 'DEPLOYED' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).not.toContain('out of sync');
+  });
+
+  it('should show out-of-sync banner with Deploy button when NEED_REDEPLOY and license ok', async () => {
+    createFixture();
+    flushRequests({ ...fakeApiProduct, deploymentState: 'NEED_REDEPLOY' }, true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('This API Product is out of sync.');
+    expect(fixture.nativeElement.textContent).toContain('Deploy API Product');
+  });
+
+  it('should show out-of-sync banner without Deploy button when user lacks update permission', async () => {
+    TestBed.overrideProvider(GioTestingPermissionProvider, { useValue: [] });
+    createFixture();
+    flushRequests({ ...fakeApiProduct, deploymentState: 'NEED_REDEPLOY' }, true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('This API Product is out of sync.');
+    expect(fixture.nativeElement.textContent).not.toContain('Deploy API Product');
+  });
+
+  it('should show cannot-be-deployed banner with body when license check fails', async () => {
+    createFixture();
+    flushRequests(fakeApiProduct, false);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('This API Product cannot be deployed.');
+    expect(fixture.nativeElement.innerHTML).toContain('The current configuration uses features not in your license.');
+  });
+
+  it('should re-fetch api product and show banner after planStateVersion changes', async () => {
+    createFixture();
+    flushRequests({ ...fakeApiProduct, deploymentState: 'DEPLOYED' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).not.toContain('out of sync');
+
+    TestBed.inject(ApiProductV2Service).notifyPlanStateChanged();
+    fixture.detectChanges();
+
+    flushRequests({ ...fakeApiProduct, deploymentState: 'NEED_REDEPLOY' }, true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('This API Product is out of sync.');
+  });
+
+  describe('Consumers menu item visibility', () => {
+    it('should_show_consumers_menu_item_when_user_has_api_product_plan_read_permission', async () => {
+      TestBed.overrideProvider(GioTestingPermissionProvider, { useValue: ['api_product-plan-r'] });
+      createFixture();
+      flushRequests(fakeApiProduct);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent).toContain('Consumers');
+    });
+
+    it('should_hide_consumers_menu_item_when_user_lacks_api_product_plan_read_permission', async () => {
+      TestBed.overrideProvider(GioTestingPermissionProvider, { useValue: ['api_product-definition-r'] });
+      createFixture();
+      flushRequests(fakeApiProduct);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent).not.toContain('Consumers');
+    });
   });
 });
